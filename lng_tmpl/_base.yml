@@ -248,6 +248,10 @@ gui_strings:
   string: Error, the game is fragmented.
 - label: ERR_FILE_INVALID
   string: Error, could not run the item.
+- label: NO_DISC_ERROR
+  string: No disc inserted.
+- label: DISC_NOT_READY_ERROR
+  string: Disc is not ready.
 - label: TEST
   string: Test Changes
 - label: HINT_GUEST
@@ -698,3 +702,5 @@ gui_strings:
   string: Cheat Selection
 - label: HDD_HINT
   string: Only one HDD allowed, enabling locks APA or GPT.
+- label: RUN_DISC
+  string: Run Inserted Disc

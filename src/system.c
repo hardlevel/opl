@@ -1103,3 +1103,32 @@ int sysCheckVMC(const char *prefix, const char *sep, char *name, int createSize,
     }
     return size;
 }
+
+void sysRunDisc(void)
+{
+    int cdmode;
+
+    // Check if there's a disc inserted
+    while (sceCdGetDiskType() == SCECdDETCT) {
+        // Wait for disc detection to complete
+        DelayThread(100000); // 100ms
+    }
+
+    cdmode = sceCdGetDiskType();
+    if (cdmode == SCECdNODISC) {
+        guiWarning(_l(_STR_NO_DISC_ERROR), 10);
+        return;
+    }
+
+    // Make sure the disc is ready
+    if (!sceCdDiskReady(0)) {
+        guiWarning(_l(_STR_DISC_NOT_READY_ERROR), 10);
+        return;
+    }
+
+    LOG("SYSTEM RunDisc: Disc type detected: 0x%02X\n", cdmode);
+
+    // For physical discs, we use the system's default cdvdman (no custom cdvdman_irx needed)
+    // Pass NULL for cdvdman_irx and 0 for size_cdvdman_irx to indicate using system default
+    sysLaunchLoaderElf("", "CDROM_MODE", 0, NULL, 0, NULL, 1, 0);
+}
