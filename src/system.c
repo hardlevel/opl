@@ -9,6 +9,7 @@
 #endif
 
 #include "include/opl.h"
+#include "include/lang.h"
 #include "include/gui.h"
 #include "include/ethsupport.h"
 #include "include/hddsupport.h"
@@ -1111,7 +1112,7 @@ void sysRunDisc(void)
     // Check if there's a disc inserted
     while (sceCdGetDiskType() == SCECdDETCT) {
         // Wait for disc detection to complete
-        DelayThread(100000); // 100ms
+        delay(100); // 100ms
     }
 
     cdmode = sceCdGetDiskType();
