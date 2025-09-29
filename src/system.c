@@ -946,6 +946,16 @@ void sysLaunchLoaderElf(const char *filename, const char *mode_str, int size_cdv
     config->CustomOSDConfigParam.language = PARAM.language;
     config->CustomOSDConfigParam.timezoneOffset = PARAM.timezoneOffset;
 
+    // Check if this is a PS1 game and configure PS1DRV accordingly
+    if (strstr(filename, "PS1") != NULL || strstr(filename, "ps1") != NULL ||
+        strstr(filename, "SLUS_") != NULL || strstr(filename, "SLES_") != NULL ||
+        strstr(filename, "SLPM_") != NULL || strstr(filename, "SCUS_") != NULL ||
+        strstr(filename, "SCES_") != NULL || strstr(filename, "SCPS_") != NULL) {
+        // Enable PS1DRV for PS1 games
+        config->CustomOSDConfigParam.ps1drvConfig = 1;
+        LOG("PS1 game detected, enabling PS1DRV (ps1drvConfig = 1)\n");
+    }
+
     config->enforceLanguage = gOSDLanguageEnable;
 
     config->eeloadCopy = eeloadCopy;

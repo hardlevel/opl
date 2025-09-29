@@ -519,6 +519,7 @@ void guiShowConfig()
     diaSetInt(diaConfig, CFG_SMBCACHE, smbCacheSize);
 
     diaSetInt(diaConfig, CFG_DEBUG, gEnableDebug);
+    diaSetInt(diaConfig, CFG_APP_GAME_ID, gAppGameID);
     diaSetInt(diaConfig, CFG_PS2LOGO, gPS2Logo);
     diaSetInt(diaConfig, CFG_HDDGAMELISTCACHE, gHDDGameListCache);
     diaSetString(diaConfig, CFG_EXITTO, gExitPath);
@@ -543,6 +544,7 @@ void guiShowConfig()
     int ret = diaExecuteDialog(diaConfig, -1, 1, &guiUpdater);
     if (ret) {
         diaGetInt(diaConfig, CFG_DEBUG, &gEnableDebug);
+        diaGetInt(diaConfig, CFG_APP_GAME_ID, &gAppGameID);
         diaGetInt(diaConfig, CFG_PS2LOGO, &gPS2Logo);
         diaGetInt(diaConfig, CFG_HDDGAMELISTCACHE, &gHDDGameListCache);
         diaGetString(diaConfig, CFG_EXITTO, gExitPath, sizeof(gExitPath));

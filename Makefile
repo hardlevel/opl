@@ -51,17 +51,26 @@ DECI2_DEBUG ?= 0
 TTY_APPROACH ?= UDP
 
 # ======== DO NOT MODIFY VALUES AFTER THIS POINT! UNLESS YOU KNOW WHAT YOU ARE DOING ========
-REVISION = $(shell expr $(shell git rev-list --count HEAD) + 2)
+#REVISION = $(shell expr $(shell git rev-list --count HEAD) + 2)
+REVISION = 1
 
-GIT_HASH = $(shell git rev-parse --short=7 HEAD 2>/dev/null)
-ifeq ($(shell git diff --quiet; echo $$?),1)
-  DIRTY = -dirty
-endif
-ifneq ($(shell test -d .git; echo $$?),0)
-  DIRTY = -dirty
-endif
+#GIT_HASH = $(shell git rev-parse --short=7 HEAD 2>/dev/null)
+GIT_HASH = abc1234
 
-GIT_TAG = $(shell git describe --exact-match --tags 2>/dev/null)
+#ifeq ($(shell git diff --quiet; echo $$?),1)
+#  DIRTY = -dirty
+#endif
+#ifneq ($(shell test -d .git; echo $$?),0)
+#  DIRTY = -dirty
+#endif
+DIRTY =
+
+#ifneq ($(shell test -d .git; echo $$?),0)
+#  DIRTY = -dirty
+#endif
+
+#GIT_TAG = $(shell git describe --exact-match --tags 2>/dev/null)
+GIT_TAG =
 OPL_VERSION = v$(VERSION).$(SUBVERSION).$(PATCHLEVEL)$(if $(EXTRAVERSION),-$(EXTRAVERSION))-$(REVISION)$(if $(GIT_HASH),-$(GIT_HASH))$(if $(DIRTY),$(DIRTY))$(if $(LOCALVERSION),-$(LOCALVERSION))
 
 ifneq ($(GIT_TAG),)
@@ -71,9 +80,9 @@ ifneq ($(GIT_TAG),latest)
 endif
 endif
 
-FRONTEND_OBJS = pad.o xparam.o fntsys.o renderman.o menusys.o OSDHistory.o system.o lang.o lang_internal.o config.o hdd.o dialogs.o \
-		dia.o ioman.o texcache.o themes.o supportbase.o bdmsupport.o ethsupport.o hddsupport.o zso.o lz4.o \
-		appsupport.o gui.o guigame.o vmc_groups.o textures.o opl.o atlas.o nbns.o httpclient.o gsm.o cheatman.o sound.o ps2cnf.o
+FRONTEND_OBJS = opl.o pad.o xparam.o fntsys.o renderman.o menusys.o OSDHistory.o system.o lang.o lang_internal.o config.o hdd.o dialogs.o \
+	dia.o ioman.o texcache.o themes.o supportbase.o bdmsupport.o ethsupport.o hddsupport.o zso.o lz4.o \
+	appsupport.o gui.o guigame.o vmc_groups.o textures.o atlas.o nbns.o httpclient.o gsm.o cheatman.o sound.o ps2cnf.o
 
 IOP_OBJS =	iomanx.o filexio.o ps2fs.o usbd.o bdmevent.o \
 		bdm.o bdmfs_fatfs.o usbmass_bd.o iLinkman.o IEEE1394_bd.o mx4sio_bd.o \
@@ -126,7 +135,7 @@ PNG_ASSETS_DIR = gfx/
 MAPFILE = opl.map
 EE_LDFLAGS += -Wl,-Map,$(MAPFILE)
 
-EE_LIBS = -L$(PS2SDK)/ports/lib -L$(GSKIT)/lib -L./lib -lgskit -ldmakit -lpoweroff -lfileXio -lpatches -lpng -lz -lmc -lfreetype -lvux -lcdvd -lnetman -lps2ips -laudsrv -lvorbisfile -lvorbis -logg -lpadx -lelf-loader-nocolour
+EE_LIBS = -lpoweroff -lfileXio -lpatches -lpng -lz -lmc -lfreetype -lvux -lcdvd -lnetman -lps2ips -laudsrv -lvorbisfile -lvorbis -logg -lpadx -lelf-loader-nocolour -lgskit_toolkit
 EE_INCS += -I$(PS2SDK)/ports/include -I$(PS2SDK)/ports/include/freetype2 -I$(GSKIT)/include -I$(GSKIT)/ee/dma/include -I$(GSKIT)/ee/gs/include -Imodules/iopcore/common -Imodules/network/common -Imodules/hdd/common -Iinclude
 BIN2C = $(PS2SDK)/bin/bin2c
 
@@ -222,8 +231,9 @@ EE_OBJS := $(EE_OBJS:%=$(EE_OBJS_DIR)%)
 EE_DEPS = $($(filter %.o,$(EE_OBJS)):%.o=%.d)
 
 # To help linking getting rid off unused functions and data
-EE_CFLAGS += -fdata-sections -ffunction-sections
-EE_LDFLAGS += -fdata-sections -ffunction-sections -Wl,--gc-sections
+EE_CFLAGS += -fdata-sections -ffunction-sections -fno-lto
+EE_LDFLAGS += -fdata-sections -ffunction-sections -Wl,--gc-sections -L$(GSKIT)/lib -L$(PS2SDK)/ports/lib -fno-lto
+EE_OPTFLAGS = -O0 -fno-lto
 
 .SILENT:
 

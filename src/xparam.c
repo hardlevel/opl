@@ -8,6 +8,7 @@
 
 #include "include/opl.h"
 #include "include/xparam.h"
+#include "include/ioman.h"
 
 char params_DCACHE_OFF[] = {'0', 'x', '1', '0', 0, '0', 0};
 char params_CPU_DELAY[] = {'0', 'x', '6', 0, '0', 'x', '7', '8', '0', 0};
@@ -218,6 +219,17 @@ void ApplyDeckardXParam(const char *title)
     fd = open("rom0:XPARAM", O_RDONLY);
     if (fd >= 0) {
         close(fd);
+
+        // Check if this is a PS1 game and apply PS1-specific XPARAM
+        if (strstr(title, "SLUS_") != NULL || strstr(title, "SLES_") != NULL ||
+            strstr(title, "SLPM_") != NULL || strstr(title, "SCUS_") != NULL ||
+            strstr(title, "SCES_") != NULL || strstr(title, "SCPS_") != NULL) {
+            LOG("PS1 game detected in XPARAM, applying PS1-specific configuration\n");
+            // For PS1 games, we might want to apply specific timing or cache settings
+            // For now, just load the default config
+            SifLoadModule("rom0:XPARAM", 12, params);
+            return;
+        }
 
         if (CheckSpecialDiscXParamTitle(title)) {
             // All of them use 0x10 0 (DCACHE OFF)

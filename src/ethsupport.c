@@ -19,6 +19,32 @@
 #include "include/nbns.h"
 #include "httpclient.h"
 
+typedef enum {
+    SMB_VERSION_1 = 1,
+    SMB_VERSION_2 = 2,
+    SMB_VERSION_3 = 3
+} smb_version_t;
+
+// SMB2 structures
+#define SMB2_MAX_NAME_LEN 32
+typedef struct {
+	char name[SMB2_MAX_NAME_LEN];
+	char username[32];
+	char password[32];
+	char url[256];
+} smb2Connect_in_t;
+
+typedef struct {
+	void *ctx;
+} smb2Connect_out_t;
+
+#define SMB2_DEVCTL_CONNECT		0xC0DE0001
+
+static void ethSMBConnectV1(void);
+static void ethSMBConnectV2(void);
+static int ethSMBDisconnectV1(void);
+static int ethSMBDisconnectV2(void);
+
 static char ethPrefix[40]; // Contains the full path to the folder where all the games are.
 static char *ethBase;
 static int ethULSizePrev = -2;
@@ -27,6 +53,7 @@ static time_t ethModifiedDVDPrev;
 static int ethGameCount = 0;
 static unsigned char ethModulesLoaded = 0;
 static base_game_info_t *ethGames = NULL;
+static smb_version_t smbVersion = SMB_VERSION_1; // Default to SMB1 for backward compatibility
 
 static struct ip4_addr lastIP;
 static struct ip4_addr lastNM;
@@ -55,6 +82,15 @@ static int ethInitSema(void)
 }
 
 static void ethSMBConnect(void)
+{
+    if (smbVersion == SMB_VERSION_1) {
+        ethSMBConnectV1();
+    } else {
+        ethSMBConnectV2();
+    }
+}
+
+static void ethSMBConnectV1(void)
 {
     unsigned char share_ip_address[4];
     smbLogOn_in_t logon;
@@ -141,7 +177,65 @@ static void ethSMBConnect(void)
     }
 }
 
+static void ethSMBConnectV2(void)
+{
+    smb2Connect_in_t connect_in;
+    smb2Connect_out_t connect_out;
+    char url[256];
+    unsigned char share_ip_address[4];
+    int result;
+
+    if (gETHPrefix[0] != '\0')
+        sprintf(ethPrefix, "%s%s\\", ethBase, gETHPrefix);
+    else
+        strcpy(ethPrefix, ethBase);
+
+    // Build SMB URL
+    if (gPCShareAddressIsNetBIOS) {
+        if (nbnsFindName(gPCShareNBAddress, share_ip_address) != 0) {
+            gNetworkStartup = ERROR_ETH_SMB_CONN;
+            return;
+        }
+        sprintf(url, "smb://%u.%u.%u.%u/%s", share_ip_address[0], share_ip_address[1], share_ip_address[2], share_ip_address[3], gPCShareName);
+    } else {
+        sprintf(url, "smb://%u.%u.%u.%u/%s", pc_ip[0], pc_ip[1], pc_ip[2], pc_ip[3], gPCShareName);
+    }
+
+    // Prepare connection parameters
+    strcpy(connect_in.name, gPCShareName);
+    strcpy(connect_in.username, gPCUserName);
+    strcpy(connect_in.password, gPCPassword);
+    strcpy(connect_in.url, url);
+
+    // Connect to SMB2 share
+    result = fileXioDevctl(ethBase, SMB2_DEVCTL_CONNECT, (void *)&connect_in, sizeof(connect_in), (void *)&connect_out, sizeof(connect_out));
+
+    if (result >= 0) {
+        // Update IP address if using NetBIOS
+        if (gPCShareAddressIsNetBIOS) {
+            pc_ip[0] = share_ip_address[0];
+            pc_ip[1] = share_ip_address[1];
+            pc_ip[2] = share_ip_address[2];
+            pc_ip[3] = share_ip_address[3];
+        }
+
+        // Connection successful
+        gNetworkStartup = 0;
+    } else {
+        gNetworkStartup = ERROR_ETH_SMB_CONN;
+    }
+}
+
 static int ethSMBDisconnect(void)
+{
+    if (smbVersion == SMB_VERSION_1) {
+        return ethSMBDisconnectV1();
+    } else {
+        return ethSMBDisconnectV2();
+    }
+}
+
+static int ethSMBDisconnectV1(void)
 {
     int ret;
 
@@ -154,6 +248,16 @@ static int ethSMBDisconnect(void)
     ret = fileXioDevctl(ethBase, SMB_DEVCTL_LOGOFF, NULL, 0, NULL, 0);
     if (ret < 0)
         return -2;
+
+    return 0;
+}
+
+static int ethSMBDisconnectV2(void)
+{
+    // For SMB2, we use a different disconnect command
+    int ret = fileXioDevctl(ethBase, 0xC0DE0002, NULL, 0, NULL, 0); // SMB2_DEVCTL_DISCONNECT_ALL
+    if (ret < 0)
+        return -1;
 
     return 0;
 }
@@ -391,6 +495,8 @@ void ethDisplayErrorStatus(void)
 static void smbLoadModules(void)
 {
     int ret;
+    const char *smbVersionStr;
+    config_set_t *config = configGetByType(CONFIG_OPL);
 
     LOG("SMBSUPPORT LoadModules\n");
 
@@ -399,16 +505,60 @@ static void smbLoadModules(void)
     SignalSema(ethInitSemaID);
 
     if (ret == 0) {
-        gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
-        LOG("[SMBMAN]:\n");
-        if (sysLoadModuleBuffer(&smbman_irx, size_smbman_irx, 0, NULL) >= 0) {
-            LOG("[NBNS]:\n");
-            sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
-            nbnsInit();
+        // Read SMB version configuration
+        if (configGetStr(config, CONFIG_NET_SMB_VERSION, &smbVersionStr) == 0) {
+            if (strcmp(smbVersionStr, "2") == 0) {
+                smbVersion = SMB_VERSION_2;
+            } else if (strcmp(smbVersionStr, "3") == 0) {
+                smbVersion = SMB_VERSION_3;
+            } else {
+                smbVersion = SMB_VERSION_1; // Default to SMB1
+            }
+        } else {
+            smbVersion = SMB_VERSION_1; // Default to SMB1 if not configured
+        }
 
-            LOG("SMBSUPPORT Modules loaded\n");
-            ethInitSMB();
-            return;
+        LOG("SMBSUPPORT SMB Version: %d\n", smbVersion);
+
+        if (smbVersion == SMB_VERSION_1) {
+            gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
+            LOG("[SMBMAN]:\n");
+            if (sysLoadModuleBuffer(&smbman_irx, size_smbman_irx, 0, NULL) >= 0) {
+                LOG("[NBNS]:\n");
+                sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
+                nbnsInit();
+
+                LOG("SMBSUPPORT SMB1 Modules loaded\n");
+                ethInitSMB();
+                return;
+            }
+        } else {
+            // For SMB2/SMB3, try to load smb2man first, fallback to smbman if not available
+            gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
+            LOG("[SMB2MAN]:\n");
+            if (sysLoadModuleBuffer(&smb2man_irx, size_smb2man_irx, 0, NULL) >= 0) {
+                LOG("[NBNS]:\n");
+                sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
+                nbnsInit();
+
+                LOG("SMBSUPPORT SMB2/SMB3 Modules loaded\n");
+                ethInitSMB();
+                return;
+            } else {
+                LOG("SMB2MAN not available, falling back to SMB1\n");
+                smbVersion = SMB_VERSION_1;
+                gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
+                LOG("[SMBMAN]:\n");
+                if (sysLoadModuleBuffer(&smbman_irx, size_smbman_irx, 0, NULL) >= 0) {
+                    LOG("[NBNS]:\n");
+                    sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
+                    nbnsInit();
+
+                    LOG("SMBSUPPORT SMB1 Modules loaded (fallback)\n");
+                    ethInitSMB();
+                    return;
+                }
+            }
         }
     }
 
@@ -428,7 +578,12 @@ void ethInit(item_list_t *itemList)
         ioPutRequest(IO_CUSTOM_SIMPLEACTION, &ethInitSMB);
     } else {
         LOG("ETHSUPPORT Init\n");
-        ethBase = "smb0:";
+        // Set the correct device base based on SMB version
+        if (smbVersion == SMB_VERSION_1) {
+            ethBase = "smb0:";
+        } else {
+            ethBase = "smb:";  // SMB2 uses "smb:" device name
+        }
         ethULSizePrev = -2;
         ethModifiedCDPrev = 0;
         ethModifiedDVDPrev = 0;
@@ -484,6 +639,86 @@ static int ethNeedsUpdate(item_list_t *itemList)
     return result;
 }
 
+static void ethSMB2ListShares(void)
+{
+    // For SMB2, we don't have direct share listing support
+    // For now, just return the configured share if it exists
+    if (gPCShareName[0]) {
+        free(ethGames);
+        ethGames = (base_game_info_t *)malloc(sizeof(base_game_info_t) * 1);
+        if (ethGames) {
+            base_game_info_t *g = &ethGames[0];
+            memcpy(g->name, gPCShareName, sizeof(g->name));
+            g->name[31] = '\0';
+            sprintf(g->startup, "SHARE");
+            g->extension[0] = '\0';
+            g->parts = 0x00;
+            g->media = 0x00;
+            g->format = GAME_FORMAT_USBLD;
+            g->sizeMB = 0;
+            ethGameCount = 1;
+        } else {
+            ethGameCount = 0;
+        }
+    } else {
+        // If no share is configured, try some common share names
+        const char *commonShares[] = {"games", "PS2SMB", "share", "public"};
+        int numCommonShares = sizeof(commonShares) / sizeof(commonShares[0]);
+        int foundShares = 0;
+
+        free(ethGames);
+        ethGames = (base_game_info_t *)malloc(sizeof(base_game_info_t) * numCommonShares);
+        if (ethGames) {
+            for (int i = 0; i < numCommonShares; i++) {
+                // Try to connect to each common share
+                smb2Connect_in_t connect_in;
+                smb2Connect_out_t connect_out;
+                char url[256];
+                unsigned char share_ip_address[4];
+
+                // Build SMB URL
+                if (gPCShareAddressIsNetBIOS) {
+                    if (nbnsFindName(gPCShareNBAddress, share_ip_address) != 0) {
+                        continue; // Skip if can't resolve NetBIOS name
+                    }
+                    sprintf(url, "smb://%u.%u.%u.%u/%s", share_ip_address[0], share_ip_address[1], share_ip_address[2], share_ip_address[3], commonShares[i]);
+                } else {
+                    sprintf(url, "smb://%u.%u.%u.%u/%s", pc_ip[0], pc_ip[1], pc_ip[2], pc_ip[3], commonShares[i]);
+                }
+
+                // Prepare connection parameters
+                strcpy(connect_in.name, commonShares[i]);
+                strcpy(connect_in.username, gPCUserName);
+                strcpy(connect_in.password, gPCPassword);
+                strcpy(connect_in.url, url);
+
+                // Try to connect to the share
+                if (fileXioDevctl(ethBase, SMB2_DEVCTL_CONNECT, (void *)&connect_in, sizeof(connect_in), (void *)&connect_out, sizeof(connect_out)) >= 0) {
+                    // Connection successful, add to list
+                    base_game_info_t *g = &ethGames[foundShares];
+                    strcpy(g->name, commonShares[i]);
+                    sprintf(g->startup, "SHARE");
+                    g->extension[0] = '\0';
+                    g->parts = 0x00;
+                    g->media = 0x00;
+                    g->format = GAME_FORMAT_USBLD;
+                    g->sizeMB = 0;
+                    foundShares++;
+
+                    // Disconnect immediately after testing
+                    fileXioDevctl(ethBase, 0xC0DE0002, NULL, 0, NULL, 0);
+                }
+            }
+
+            if (foundShares == 0) {
+                free(ethGames);
+                ethGames = NULL;
+            }
+        }
+        ethGameCount = foundShares;
+    }
+}
+
 static int ethUpdateGameList(item_list_t *itemList)
 {
     if (gPCShareName[0]) {
@@ -502,29 +737,35 @@ static int ethUpdateGameList(item_list_t *itemList)
         if (gNetworkStartup < ERROR_ETH_SMB_OPENSHARE)
             return 0;
 
-        getsharelist.EE_addr = (void *)&sharelist[0];
-        getsharelist.maxent = 128;
+        // Only SMB1 supports listing shares directly
+        if (smbVersion == SMB_VERSION_1) {
+            getsharelist.EE_addr = (void *)&sharelist[0];
+            getsharelist.maxent = 128;
 
-        count = fileXioDevctl(ethBase, SMB_DEVCTL_GETSHARELIST, (void *)&getsharelist, sizeof(getsharelist), NULL, 0);
-        if (count > 0) {
-            free(ethGames);
-            ethGames = (base_game_info_t *)malloc(sizeof(base_game_info_t) * count);
-            for (i = 0; i < count; i++) {
-                LOG("ETHSUPPORT Share found: %s\n", sharelist[i].ShareName);
-                base_game_info_t *g = &ethGames[i];
-                memcpy(g->name, sharelist[i].ShareName, sizeof(g->name));
-                g->name[31] = '\0';
-                sprintf(g->startup, "SHARE");
-                g->extension[0] = '\0';
-                g->parts = 0x00;
-                g->media = 0x00;
-                g->format = GAME_FORMAT_USBLD;
-                g->sizeMB = 0;
+            count = fileXioDevctl(ethBase, SMB_DEVCTL_GETSHARELIST, (void *)&getsharelist, sizeof(getsharelist), NULL, 0);
+            if (count > 0) {
+                free(ethGames);
+                ethGames = (base_game_info_t *)malloc(sizeof(base_game_info_t) * count);
+                for (i = 0; i < count; i++) {
+                    LOG("ETHSUPPORT Share found: %s\n", sharelist[i].ShareName);
+                    base_game_info_t *g = &ethGames[i];
+                    memcpy(g->name, sharelist[i].ShareName, sizeof(g->name));
+                    g->name[31] = '\0';
+                    sprintf(g->startup, "SHARE");
+                    g->extension[0] = '\0';
+                    g->parts = 0x00;
+                    g->media = 0x00;
+                    g->format = GAME_FORMAT_USBLD;
+                    g->sizeMB = 0;
+                }
+                ethGameCount = count;
+            } else if (count < 0) {
+                gNetworkStartup = ERROR_ETH_SMB_LISTSHARES;
+                ethDisplayErrorStatus();
             }
-            ethGameCount = count;
-        } else if (count < 0) {
-            gNetworkStartup = ERROR_ETH_SMB_LISTSHARES;
-            ethDisplayErrorStatus();
+        } else {
+            // For SMB2, try to list common shares
+            ethSMB2ListShares();
         }
     }
     return ethGameCount;

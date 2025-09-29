@@ -108,6 +108,7 @@ extern char gPCShareNBAddress[17];
 extern char gPCShareName[32];
 extern char gPCUserName[32];
 extern char gPCPassword[32];
+extern int gSMBVersion;
 
 //// Settings
 
@@ -183,6 +184,8 @@ extern int gScrollSpeed;
 extern char gExitPath[256];
 // Enable Debug Colors
 extern int gEnableDebug;
+
+extern int gAppGameID;
 
 extern int gPS2Logo;
 

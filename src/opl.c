@@ -127,6 +127,7 @@ char gPCShareNBAddress[17];
 char gPCShareName[32];
 char gPCUserName[32];
 char gPCPassword[32];
+int gSMBVersion;
 int gNetworkStartup;
 int gHDDSpindown;
 int gBDMStartMode;
@@ -201,6 +202,8 @@ int gOSDTVAspectRatio;
 int gOSDVideOutput;
 int gOSDLanguageEnable;
 int gOSDLanguageSource;
+
+int gAppGameID;
 
 void moduleUpdateMenuInternal(opl_io_module_t *mod, int themeChanged, int langChanged);
 
@@ -920,6 +923,7 @@ static void _loadConfig()
             configGetInt(configOPL, CONFIG_OPL_XSENSITIVITY, &gXSensitivity);
             configGetInt(configOPL, CONFIG_OPL_YSENSITIVITY, &gYSensitivity);
             configGetInt(configOPL, CONFIG_OPL_DISABLE_DEBUG, &gEnableDebug);
+            configGetInt(configOPL, CONFIG_OPL_APP_GAME_ID, &gAppGameID);
             configGetInt(configOPL, CONFIG_OPL_PS2LOGO, &gPS2Logo);
             configGetInt(configOPL, CONFIG_OPL_HDD_GAME_LIST_CACHE, &gHDDGameListCache);
             configGetStrCopy(configOPL, CONFIG_OPL_EXIT_PATH, gExitPath, sizeof(gExitPath));
@@ -971,6 +975,7 @@ static void _loadConfig()
             configGetStrCopy(configNet, CONFIG_NET_SMB_SHARE, gPCShareName, sizeof(gPCShareName));
             configGetStrCopy(configNet, CONFIG_NET_SMB_USER, gPCUserName, sizeof(gPCUserName));
             configGetStrCopy(configNet, CONFIG_NET_SMB_PASSW, gPCPassword, sizeof(gPCPassword));
+            configGetInt(configNet, CONFIG_NET_SMB_VERSION, &gSMBVersion);
 
             if (configGetStr(configNet, CONFIG_NET_PS2_IP, &temp))
                 sscanf(temp, "%d.%d.%d.%d", &ps2_ip[0], &ps2_ip[1], &ps2_ip[2], &ps2_ip[3]);
@@ -982,6 +987,16 @@ static void _loadConfig()
                 sscanf(temp, "%d.%d.%d.%d", &ps2_dns[0], &ps2_dns[1], &ps2_dns[2], &ps2_dns[3]);
 
             configGetStrCopy(configNet, CONFIG_NET_NBD_DEFAULT_EXPORT, gExportName, sizeof(gExportName));
+        }
+    }
+
+    // Create OPL virtual memory card if App Game ID is enabled
+    if (gAppGameID) {
+        int mcSlot = sysCheckMC();
+        if (mcSlot >= 0) {
+            char prefix[16];
+            sprintf(prefix, "mc%d:/OPL", mcSlot);
+            sysCheckVMC(prefix, "/", "OPL", 8, NULL);
         }
     }
 
@@ -1077,6 +1092,7 @@ static void _saveConfig()
         configSetInt(configOPL, CONFIG_OPL_YOFF, gYOff);
         configSetInt(configOPL, CONFIG_OPL_OVERSCAN, gOverscan);
         configSetInt(configOPL, CONFIG_OPL_DISABLE_DEBUG, gEnableDebug);
+        configSetInt(configOPL, CONFIG_OPL_APP_GAME_ID, gAppGameID);
         configSetInt(configOPL, CONFIG_OPL_PS2LOGO, gPS2Logo);
         configSetInt(configOPL, CONFIG_OPL_HDD_GAME_LIST_CACHE, gHDDGameListCache);
         configSetStr(configOPL, CONFIG_OPL_EXIT_PATH, gExitPath);
@@ -1134,6 +1150,7 @@ static void _saveConfig()
         configSetStr(configNet, CONFIG_NET_SMB_SHARE, gPCShareName);
         configSetStr(configNet, CONFIG_NET_SMB_USER, gPCUserName);
         configSetStr(configNet, CONFIG_NET_SMB_PASSW, gPCPassword);
+        configSetInt(configNet, CONFIG_NET_SMB_VERSION, gSMBVersion);
     }
 
     char *path = configGetDir();
@@ -1704,6 +1721,7 @@ static void setDefaults(void)
     gPCShareName[0] = '\0';
     gPCUserName[0] = '\0';
     gPCPassword[0] = '\0';
+    gSMBVersion = 1; // Default to SMB1
     gNetworkStartup = ERROR_ETH_NOT_STARTED;
     gHDDSpindown = 20;
     gScrollSpeed = 1;
@@ -1712,6 +1730,7 @@ static void setDefaults(void)
     gAutosort = 1;
     gAutoRefresh = 0;
     gEnableDebug = 0;
+    gAppGameID = 0;
     gPS2Logo = 0;
     gHDDGameListCache = 0;
     gEnableWrite = 0;

@@ -1,0 +1,8 @@
+// oplsmb2 export table
+DECLARE_EXPORT_TABLE(oplsmb2, 1, 1)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(smb2_NegotiateProt)
+END_EXPORT_TABLE

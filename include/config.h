@@ -111,6 +111,7 @@ enum CONFIG_INDEX {
 #define CONFIG_OPL_DEFAULT_BGM_PATH     "default_bgm_path"
 #define CONFIG_OPL_XSENSITIVITY         "x_sensitivity"
 #define CONFIG_OPL_YSENSITIVITY         "y_sensitivity"
+#define CONFIG_OPL_APP_GAME_ID          "app_game_id"
 
 // Network config keys
 #define CONFIG_NET_ETH_LINKM          "eth_linkmode"
@@ -126,6 +127,7 @@ enum CONFIG_INDEX {
 #define CONFIG_NET_SMB_USER           "smb_user"
 #define CONFIG_NET_SMB_PASSW          "smb_pass"
 #define CONFIG_NET_SMB_PORT           "smb_port"
+#define CONFIG_NET_SMB_VERSION        "smb_version"
 #define CONFIG_NET_NBD_DEFAULT_EXPORT "nbd_default_export"
 
 #define CONFIG_KEY_NAME_LEN  32

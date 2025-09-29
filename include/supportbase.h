@@ -12,6 +12,7 @@ enum GAME_FORMAT {
     GAME_FORMAT_USBLD = 0,
     GAME_FORMAT_OLD_ISO,
     GAME_FORMAT_ISO,
+    GAME_FORMAT_PS1,
 };
 
 typedef struct

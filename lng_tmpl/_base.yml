@@ -216,6 +216,8 @@ gui_strings:
   string: User
 - label: PASSWORD
   string: Password
+- label: SMB_VERSION
+  string: SMB Version
 - label: NOT_SET
   string: <not set>
 - label: ADDRESS_TYPE
@@ -552,6 +554,8 @@ gui_strings:
   string: Confirm video mode change?
 - label: CACHE_HDD_GAME_LIST
   string: Cache Game List (HDD)
+- label: APP_GAME_ID
+  string: App Game ID
 - label: ENABLE_NOTIFICATIONS
   string: Notifications
 - label: CFG_NOTIFICATION

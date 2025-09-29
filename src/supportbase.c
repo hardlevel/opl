@@ -77,6 +77,54 @@ int isValidIsoName(char *name, int *pNameLen)
     return 0;
 }
 
+// Detect if an ISO is a PS1 game by checking SYSTEM.CNF
+static int isPS1Game(const char *path)
+{
+    char systemcnf_path[256];
+    int fd;
+    char buffer[2048];
+    int bytes_read;
+
+    // Mount the ISO to check SYSTEM.CNF
+    int MountFD = fileXioMount("iso:", path, FIO_MT_RDONLY);
+    if (MountFD < 0) {
+        return 0; // Cannot mount, assume not PS1
+    }
+
+    // Try to read SYSTEM.CNF
+    fd = open("iso:/SYSTEM.CNF;1", O_RDONLY);
+    if (fd < 0) {
+        fileXioUmount("iso:");
+        return 0; // No SYSTEM.CNF, not a PS1 game
+    }
+
+    bytes_read = read(fd, buffer, sizeof(buffer) - 1);
+    close(fd);
+    fileXioUmount("iso:");
+
+    if (bytes_read <= 0) {
+        return 0;
+    }
+
+    buffer[bytes_read] = '\0';
+
+    // Check for PS1-specific markers in SYSTEM.CNF
+    // PS1 games typically have BOOT=cdrom:\SLUS_XXX.XX;1 or similar
+    if (strstr(buffer, "BOOT=cdrom:") != NULL) {
+        // Look for PS1 game ID patterns (SLUS_, SLES_, SLPM_, etc.)
+        if (strstr(buffer, "SLUS_") != NULL ||
+            strstr(buffer, "SLES_") != NULL ||
+            strstr(buffer, "SLPM_") != NULL ||
+            strstr(buffer, "SCUS_") != NULL ||
+            strstr(buffer, "SCES_") != NULL ||
+            strstr(buffer, "SCPS_") != NULL) {
+            return 1; // This is a PS1 game
+        }
+    }
+
+    return 0; // Not a PS1 game
+}
+
 static int GetStartupExecName(const char *path, char *filename, int maxlength)
 {
     char ps2disc_boot[CNF_PATH_LEN_MAX] = "";
@@ -344,6 +392,11 @@ static int scanForISO(char *path, char type, struct game_list_t **glist)
                 game->name[NameLen] = '\0';
                 strncpy(game->extension, &dirent->d_name[NameLen], sizeof(game->extension) - 1);
                 game->extension[sizeof(game->extension) - 1] = '\0';
+
+                // Check if this is a PS1 game
+                if (isPS1Game(fullpath)) {
+                    game->format = GAME_FORMAT_PS1;
+                }
 
                 fileXioUmount("iso:");
             }
@@ -704,6 +757,7 @@ static void sbCreatePath_name(const base_game_info_t *game, char *path, const ch
             snprintf(path, 256, "%sul.%08X.%s.%02x", prefix, USBA_crc32(game_name), game->startup, part);
             break;
         case GAME_FORMAT_ISO:
+        case GAME_FORMAT_PS1:
             snprintf(path, 256, "%s%s%s%s%s", prefix, (game->media == SCECdPS2CD) ? "CD" : "DVD", sep, game_name, game->extension);
             break;
         case GAME_FORMAT_OLD_ISO:
@@ -777,10 +831,17 @@ config_set_t *sbPopulateConfig(base_game_info_t *game, const char *prefix, const
     configSetInt(config, CONFIG_ITEM_SIZE, game->sizeMB);
 
     if (game->format != GAME_FORMAT_USBLD) {
-        if (!strcmp(game->extension, ".iso"))
-            configSetStr(config, CONFIG_ITEM_FORMAT, "ISO");
-        else if (!strcmp(game->extension, ".zso"))
-            configSetStr(config, CONFIG_ITEM_FORMAT, "ZSO");
+        if (!strcmp(game->extension, ".iso")) {
+            if (game->format == GAME_FORMAT_PS1)
+                configSetStr(config, CONFIG_ITEM_FORMAT, "PS1");
+            else
+                configSetStr(config, CONFIG_ITEM_FORMAT, "ISO");
+        } else if (!strcmp(game->extension, ".zso")) {
+            if (game->format == GAME_FORMAT_PS1)
+                configSetStr(config, CONFIG_ITEM_FORMAT, "PS1-ZSO");
+            else
+                configSetStr(config, CONFIG_ITEM_FORMAT, "ZSO");
+        }
     } else if (game->format == GAME_FORMAT_USBLD)
         configSetStr(config, CONFIG_ITEM_FORMAT, "UL");
 
