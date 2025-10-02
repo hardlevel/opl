@@ -25,6 +25,33 @@ typedef enum {
     SMB_VERSION_3 = 3
 } smb_version_t;
 
+// Timeout helper for NetBIOS resolution
+static int nbnsResolveWithTimeout(const char *name, unsigned char *ip_address)
+{
+    int result;
+    
+    // Validate input parameters
+    if (!name || !ip_address || strlen(name) == 0) {
+        LOG("ETHSUPPORT: Invalid NetBIOS name parameter\n");
+        return -1;
+    }
+    
+    LOG("ETHSUPPORT: Starting NetBIOS resolution for: %s\n", name);
+    
+    // The nbnsFindName function already has internal timeout (7.5s max)
+    // but we add extra logging to help debug hanging issues
+    result = nbnsFindName(name, ip_address);
+    
+    if (result == 0) {
+        LOG("ETHSUPPORT: NetBIOS resolution successful for %s -> %u.%u.%u.%u\n", 
+            name, ip_address[0], ip_address[1], ip_address[2], ip_address[3]);
+    } else {
+        LOG("ETHSUPPORT: NetBIOS resolution failed for %s with error: %d\n", name, result);
+    }
+    
+    return result;
+}
+
 // SMB2 structures
 #define SMB2_MAX_NAME_LEN 32
 typedef struct {
@@ -105,7 +132,7 @@ static void ethSMBConnectV1(void)
 
     // open tcp connection with the server / logon to SMB server
     if (gPCShareAddressIsNetBIOS) {
-        if (nbnsFindName(gPCShareNBAddress, share_ip_address) != 0) {
+        if (nbnsResolveWithTimeout(gPCShareNBAddress, share_ip_address) != 0) {
             gNetworkStartup = ERROR_ETH_SMB_CONN;
             return;
         }
@@ -192,7 +219,7 @@ static void ethSMBConnectV2(void)
 
     // Build SMB URL
     if (gPCShareAddressIsNetBIOS) {
-        if (nbnsFindName(gPCShareNBAddress, share_ip_address) != 0) {
+        if (nbnsResolveWithTimeout(gPCShareNBAddress, share_ip_address) != 0) {
             gNetworkStartup = ERROR_ETH_SMB_CONN;
             return;
         }
@@ -203,11 +230,21 @@ static void ethSMBConnectV2(void)
 
     // Prepare connection parameters
     strcpy(connect_in.name, gPCShareName);
-    strcpy(connect_in.username, gPCUserName);
+    
+    // Add version prefix to username to force specific SMB version
+    // Format: "2:username" for SMB2, "3:username" for SMB3
+    if (smbVersion == SMB_VERSION_2) {
+        snprintf(connect_in.username, sizeof(connect_in.username), "2:%s", gPCUserName);
+    } else if (smbVersion == SMB_VERSION_3) {
+        snprintf(connect_in.username, sizeof(connect_in.username), "3:%s", gPCUserName);
+    } else {
+        strcpy(connect_in.username, gPCUserName);
+    }
+    
     strcpy(connect_in.password, gPCPassword);
     strcpy(connect_in.url, url);
 
-    // Connect to SMB2 share
+    // Connect to SMB2/3 share
     result = fileXioDevctl(ethBase, SMB2_DEVCTL_CONNECT, (void *)&connect_in, sizeof(connect_in), (void *)&connect_out, sizeof(connect_out));
 
     if (result >= 0) {
@@ -221,8 +258,10 @@ static void ethSMBConnectV2(void)
 
         // Connection successful
         gNetworkStartup = 0;
+        LOG("SMBSUPPORT Connected to SMB%d share\n", smbVersion);
     } else {
         gNetworkStartup = ERROR_ETH_SMB_CONN;
+        LOG("SMBSUPPORT Failed to connect to SMB%d share\n", smbVersion);
     }
 }
 
@@ -520,7 +559,34 @@ static void smbLoadModules(void)
 
         LOG("SMBSUPPORT SMB Version: %d\n", smbVersion);
 
-        if (smbVersion == SMB_VERSION_1) {
+        // Load appropriate SMB module based on configured version
+        if (smbVersion == SMB_VERSION_2 || smbVersion == SMB_VERSION_3) {
+//             // Try to load SMB2/SMB3 modules
+//             gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
+//             LOG("[SMB2MAN]:\n");
+//             if (sysLoadModuleBuffer(&smb2man_irx, size_smb2man_irx, 0, NULL) >= 0) {
+//                 LOG("[NBNS]:\n");
+//                 sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
+//                 nbnsInit();
+// 
+//                 if (ethGetNetIFLinkStatus()) {
+//                     LOG("SMBSUPPORT SMB2/3 Modules loaded\n");
+//                     ethInitSMB();
+//                     return;
+//                 } else {
+//                     // If network failed, try SMB1 as fallback
+//                     LOG("Network initialization failed, falling back to SMB1\n");
+//                     smbVersion = SMB_VERSION_1;
+//                 }
+//             } else {
+//                 // SMB2MAN load failed, fall back to SMB1
+//                 LOG("SMB2MAN load failed, falling back to SMB1\n");
+//                 smbVersion = SMB_VERSION_1;
+//             }
+//         }
+//         
+//         // Load SMB1 modules (either as default or fallback)
+//         if (smbVersion == SMB_VERSION_1) {
             gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
             LOG("[SMBMAN]:\n");
             if (sysLoadModuleBuffer(&smbman_irx, size_smbman_irx, 0, NULL) >= 0) {
@@ -531,33 +597,6 @@ static void smbLoadModules(void)
                 LOG("SMBSUPPORT SMB1 Modules loaded\n");
                 ethInitSMB();
                 return;
-            }
-        } else {
-            // For SMB2/SMB3, try to load smb2man first, fallback to smbman if not available
-            gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
-            LOG("[SMB2MAN]:\n");
-            if (sysLoadModuleBuffer(&smb2man_irx, size_smb2man_irx, 0, NULL) >= 0) {
-                LOG("[NBNS]:\n");
-                sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
-                nbnsInit();
-
-                LOG("SMBSUPPORT SMB2/SMB3 Modules loaded\n");
-                ethInitSMB();
-                return;
-            } else {
-                LOG("SMB2MAN not available, falling back to SMB1\n");
-                smbVersion = SMB_VERSION_1;
-                gNetworkStartup = ERROR_ETH_MODULE_SMBMAN_FAILURE;
-                LOG("[SMBMAN]:\n");
-                if (sysLoadModuleBuffer(&smbman_irx, size_smbman_irx, 0, NULL) >= 0) {
-                    LOG("[NBNS]:\n");
-                    sysLoadModuleBuffer(&nbns_irx, size_nbns_irx, 0, NULL);
-                    nbnsInit();
-
-                    LOG("SMBSUPPORT SMB1 Modules loaded (fallback)\n");
-                    ethInitSMB();
-                    return;
-                }
             }
         }
     }
@@ -678,7 +717,7 @@ static void ethSMB2ListShares(void)
 
                 // Build SMB URL
                 if (gPCShareAddressIsNetBIOS) {
-                    if (nbnsFindName(gPCShareNBAddress, share_ip_address) != 0) {
+                    if (nbnsResolveWithTimeout(gPCShareNBAddress, share_ip_address) != 0) {
                         continue; // Skip if can't resolve NetBIOS name
                     }
                     sprintf(url, "smb://%u.%u.%u.%u/%s", share_ip_address[0], share_ip_address[1], share_ip_address[2], share_ip_address[3], commonShares[i]);
